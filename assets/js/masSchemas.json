@@ -1,7 +1,7 @@
 {
  "source": {
-  "mas": "9913ad86a30dfcd22714a534569f14a500e25410",
-  "peas": "aaa71c5c740615f97317bd9b248f001f0eff1ac0"
+  "mas": "bb8391e36ba5e336873fc15aa54f18acd86d8d18",
+  "peas": "49266a5b85738927959fcd782bda7a31ee6dd010"
  },
  "schemas": [
   {
@@ -2732,6 +2732,9 @@
          },
          {
           "$ref": "#/$defs/magneticDatasheetCableCoreElectrical"
+         },
+         {
+          "$ref": "#/$defs/magneticDatasheetBalunElectrical"
          }
         ]
        }
@@ -2817,6 +2820,15 @@
         "double",
         "reinforced"
        ]
+      },
+      "windingNames": {
+       "description": "Winding labels as the datasheet prints them (e.g. 'PRI', 'AUX', 'SEC', 'L1'), in datasheet winding order: the order of the per-winding arrays of electrical[] (dcResistances, ratedCurrents), position 0 being the winding turnsRatios are referred to. Labels need not be unique (a sheet may print 'SEC' twice); windings are referenced by position, never by label. When numberOfWindings is present the array has that length (validator rule, not expressible in JSON Schema).",
+       "type": "array",
+       "minItems": 1,
+       "items": {
+        "type": "string",
+        "minLength": 1
+       }
       }
      },
      "additionalProperties": false
@@ -3623,6 +3635,162 @@
      ],
      "additionalProperties": false
     },
+    "magneticDatasheetBalunElectrical": {
+     "title": "MagneticDatasheetBalunElectrical",
+     "description": "Datasheet electrical characteristics of a balun (unbalanced-to-balanced transformer): wire-wound, transmission-line, multilayer-ceramic (LTCC) or thin-film. RF performance is stated per frequency band in bands[], one entry per column or sub-range of the datasheet table. See MAS-RFC 0022.",
+     "type": "object",
+     "properties": {
+      "subtype": {
+       "description": "Discriminator selecting this electrical variant.",
+       "const": "balun"
+      },
+      "name": {
+       "description": "Label of this connection configuration as given in the datasheet. Omit for a part with a single configuration.",
+       "type": "string"
+      },
+      "construction": {
+       "description": "How the balun is built. 'wireWound' = windings on a ferrite core; 'transmissionLine' = coaxial or printed coupled lines (Guanella / Marchand); 'multilayerCeramic' = LTCC or multilayer LC network; 'thinFilm' = thin-film on a substrate or silicon (IPD). Omit unless the sheet states it.",
+       "type": "string",
+       "enum": [
+        "wireWound",
+        "transmissionLine",
+        "multilayerCeramic",
+        "thinFilm"
+       ]
+      },
+      "unbalancedImpedance": {
+       "description": "Nominal unbalanced (single-ended) port impedance, in ohms.",
+       "type": "number",
+       "exclusiveMinimum": 0
+      },
+      "balancedImpedance": {
+       "description": "Nominal balanced port impedance, in ohms, measured differentially across the two balanced terminals (a sheet printing '2 x 50 Ω' states 100).",
+       "type": "number",
+       "exclusiveMinimum": 0
+      },
+      "impedanceRatio": {
+       "description": "Balanced / unbalanced impedance ratio, dimensionless (a '1:4' balun is 4). Only for a sheet that prints the ratio and not the port impedances. Never derived from the two fields above.",
+       "type": "number",
+       "exclusiveMinimum": 0
+      },
+      "bands": {
+       "description": "RF performance per frequency band, as printed.",
+       "type": "array",
+       "minItems": 1,
+       "items": {
+        "$ref": "#/$defs/magneticDatasheetBalunBand"
+       }
+      },
+      "powerRatings": {
+       "description": "RF power handling, one entry per printed temperature / signal condition.",
+       "type": "array",
+       "items": {
+        "$ref": "./utils.json#/$defs/rfPowerRating"
+       }
+      },
+      "dcCurrents": {
+       "description": "Maximum DC current per port, when printed (DC-feed / centre-tap baluns).",
+       "type": "array",
+       "items": {
+        "$ref": "#/$defs/magneticDatasheetBalunDcCurrent"
+       }
+      },
+      "dcResistances": {
+       "description": "DC resistance per winding or port path, as printed, in ohms.",
+       "type": "array",
+       "items": {
+        "$ref": "./utils.json#/$defs/dimensionWithTolerance"
+       }
+      },
+      "ratedVoltageDC": {
+       "description": "Rated DC voltage, in V.",
+       "type": "number",
+       "minimum": 0
+      },
+      "withstandingVoltageDC": {
+       "description": "DC withstanding (dielectric test) voltage, in V.",
+       "type": "number",
+       "minimum": 0
+      },
+      "insulationResistance": {
+       "description": "Minimum insulation resistance, in ohms.",
+       "type": "number",
+       "minimum": 0
+      },
+      "dcIsolated": {
+       "description": "True when the sheet states there is no DC path between the unbalanced and balanced ports.",
+       "type": "boolean"
+      },
+      "dcFeed": {
+       "description": "True when the sheet names a DC-feed / centre-tap terminal for biasing the balanced side.",
+       "type": "boolean"
+      }
+     },
+     "required": [
+      "subtype"
+     ],
+     "additionalProperties": false
+    },
+    "magneticDatasheetBalunBand": {
+     "title": "MagneticDatasheetBalunBand",
+     "description": "One frequency band of a balun datasheet: the PEAS rfBandBase (frequency edges, insertion loss, return loss, VSWR) plus balun balance and rejection. insertionLoss is stored as printed: the excess loss over the ideal power split, which is how every sheet read for MAS-RFC 0022 prints it. Loss, balance and rejection figures are positive dB; phase balance is in degrees.",
+     "allOf": [
+      {
+       "$ref": "./utils.json#/$defs/rfBandBase"
+      },
+      {
+       "type": "object",
+       "properties": {
+        "amplitudeBalance": {
+         "description": "Amplitude imbalance between the two balanced outputs, in dB (magnitude).",
+         "$ref": "./utils.json#/$defs/dimensionWithTolerance"
+        },
+        "phaseBalance": {
+         "description": "Phase imbalance: deviation of the balanced outputs from 180 degrees, in degrees (magnitude). Degrees as printed: a documented exception to the radian rule (docs/units.md).",
+         "$ref": "./utils.json#/$defs/dimensionWithTolerance"
+        },
+        "commonModeRejection": {
+         "description": "Common-mode rejection ratio (CMRR), in dB.",
+         "$ref": "./utils.json#/$defs/dimensionWithTolerance"
+        },
+        "attenuationPoints": {
+         "description": "Out-of-band attenuation rows of a balun-filter combination.",
+         "type": "array",
+         "items": {
+          "$ref": "./utils.json#/$defs/rfAttenuationPoint"
+         }
+        }
+       }
+      }
+     ],
+     "unevaluatedProperties": false
+    },
+    "magneticDatasheetBalunDcCurrent": {
+     "title": "MagneticDatasheetBalunDcCurrent",
+     "description": "Maximum DC current through one port of a balun.",
+     "type": "object",
+     "properties": {
+      "port": {
+       "description": "Port the current flows through.",
+       "type": "string",
+       "enum": [
+        "unbalanced",
+        "balanced",
+        "centerTap"
+       ]
+      },
+      "current": {
+       "description": "Maximum DC current, in A.",
+       "type": "number",
+       "exclusiveMinimum": 0
+      }
+     },
+     "required": [
+      "port",
+      "current"
+     ],
+     "additionalProperties": false
+    },
     "magneticDatasheetApplication": {
      "title": "MagneticDatasheetApplication",
      "description": "Application parameters published by the manufacturer in the datasheet. These describe the circuit the component was designed for, not the component's intrinsic electrical properties.",
@@ -3732,6 +3900,10 @@
       "weight": {
        "description": "Body weight in kilograms.",
        "$ref": "./utils.json#/$defs/dimensionWithTolerance"
+      },
+      "pinout": {
+       "description": "Per-terminal map of the finished part as its datasheet prints it (MAS-RFC 0024): one entry per terminal, built on the shared PEAS pin (pin, name, function). Winding terminals additionally state which datasheet winding(s) they terminate and at which end. Configuration-independent: it describes the package, not a series/parallel wiring of it.",
+       "$ref": "#/$defs/magneticDatasheetPinout"
       }
      },
      "additionalProperties": false
@@ -3767,6 +3939,151 @@
       "rp",
       "cp",
       "lp"
+     ],
+     "additionalProperties": false
+    },
+    "magneticDatasheetPinout": {
+     "title": "MagneticDatasheetPinout",
+     "description": "Datasheet pinout of a finished magnetic part (MAS-RFC 0024). Items extend the shared PEAS pin with 'windings' through the sanctioned allOf idiom, sealed with unevaluatedProperties:false. A winding terminal (function windingStart, windingEnd, tap or windingTerminal) must carry 'windings', and a pin carrying 'windings' must have one of those four functions. With windingStart, windingEnd or tap every (winding, end) pair states its end; with windingTerminal (no polarity printed) no pair does. Rules JSON Schema cannot express (unique pin designators; winding indices 0..N-1 with N = part.numberOfWindings when present; at least one start and one finish pin per winding; function equal to the summary of windings[].end; a winding is either polarized (start and finish terminals) or unpolarized (exactly two windingTerminal pins, plus any taps); agreement with coil.functionalDescription[].connections) are checked by the MAS reference binding (MAS-RFC 0024, Validation).",
+     "type": "array",
+     "minItems": 1,
+     "items": {
+      "$ref": "#/$defs/magneticDatasheetPin"
+     }
+    },
+    "magneticDatasheetPin": {
+     "title": "MagneticDatasheetPin",
+     "description": "One terminal of a finished magnetic part: the PEAS pin triple, plus the winding(s) it terminates.",
+     "allOf": [
+      {
+       "$ref": "https://psma.com/peas/utils.json#/$defs/pin"
+      },
+      {
+       "type": "object",
+       "properties": {
+        "windings": {
+         "description": "The datasheet windings this terminal terminates, and at which end. Usually one entry; several when windings share a terminal (a stacked secondary whose sections share a return pin, a tap that is also the start of the next section). Several terminals with the same (winding, end) pair are one electrical node: a board must connect all of them (the sheet's 'tie 6+7').",
+         "type": "array",
+         "minItems": 1,
+         "items": {
+          "$ref": "#/$defs/magneticDatasheetPinWinding"
+         }
+        }
+       }
+      },
+      {
+       "if": {
+        "required": [
+         "windings"
+        ]
+       },
+       "then": {
+        "properties": {
+         "function": {
+          "enum": [
+           "windingStart",
+           "windingEnd",
+           "tap",
+           "windingTerminal"
+          ]
+         }
+        }
+       }
+      },
+      {
+       "if": {
+        "properties": {
+         "function": {
+          "enum": [
+           "windingStart",
+           "windingEnd",
+           "tap",
+           "windingTerminal"
+          ]
+         }
+        },
+        "required": [
+         "function"
+        ]
+       },
+       "then": {
+        "required": [
+         "windings"
+        ]
+       }
+      },
+      {
+       "if": {
+        "properties": {
+         "function": {
+          "enum": [
+           "windingStart",
+           "windingEnd",
+           "tap"
+          ]
+         }
+        },
+        "required": [
+         "function"
+        ]
+       },
+       "then": {
+        "properties": {
+         "windings": {
+          "items": {
+           "required": [
+            "end"
+           ]
+          }
+         }
+        }
+       }
+      },
+      {
+       "if": {
+        "properties": {
+         "function": {
+          "const": "windingTerminal"
+         }
+        },
+        "required": [
+         "function"
+        ]
+       },
+       "then": {
+        "properties": {
+         "windings": {
+          "items": {
+           "not": {
+            "required": [
+             "end"
+            ]
+           }
+          }
+         }
+        }
+       }
+      }
+     ],
+     "unevaluatedProperties": false
+    },
+    "magneticDatasheetPinWinding": {
+     "title": "MagneticDatasheetPinWinding",
+     "description": "One (winding, end) pair of a magnetic terminal.",
+     "type": "object",
+     "properties": {
+      "winding": {
+       "description": "0-based position of the winding in datasheet winding order (see part.windingNames).",
+       "type": "integer",
+       "minimum": 0
+      },
+      "end": {
+       "description": "Which end of that winding the terminal is: start is the dot (polarity-marked) end as the datasheet's schematic prints it, finish the other end, tap an intermediate terminal. Same vocabulary as coil connection.end. Required when the pin's function is windingStart, windingEnd or tap; forbidden when it is windingTerminal (PEAS-RFC 0004: an end terminal of a winding whose datasheet prints no polarity mark), because then the sheet does not say which end is the start.",
+       "$ref": "./magnetic/coil.json#/$defs/connection/properties/end"
+      }
+     },
+     "required": [
+      "winding"
      ],
      "additionalProperties": false
     }
@@ -5018,7 +5335,7 @@
        "additionalProperties": false
       },
       "leadConductor": {
-       "description": "Conductor that carries this end from the winding to its terminal when it is a separate piece joined to the winding's own conductor, such as a round wire soldered to a foil end or a copper strip welded across the foil width. Its own cross-section is what the lead occupies where it crosses other turns. Absent means the winding's own conductor is the lead, which is what a round, litz or rectangular wire is; a foil or planar sheet is not routed out as its own lead.",
+       "description": "Conductor that carries this end from the winding to its terminal when it is a separate piece joined to the winding's own conductor, such as a round wire soldered to a foil end or a copper strip welded across the foil width. Its own cross-section is what the lead occupies where it crosses other turns. Absent means the winding's own conductor is the lead, which is what a round, litz or rectangular wire is; a foil or planar sheet is not routed out as its own lead, unless its end is stamped or formed into the terminal itself (for example foil ends stamped into pin-header pins).",
        "title": "WireDataOrNameUnion",
        "oneOf": [
         {
@@ -7666,6 +7983,10 @@
        "type": "string"
       }
      ]
+    },
+    "provenance": {
+     "description": "Where this record's values come from, per field: the document, its URL and retrieval date, and how far the values were checked against it. Optional; a value without an entry here has no stated source.",
+     "$ref": "../../utils.json#/$defs/provenance"
     }
    },
    "required": [
@@ -9423,6 +9744,15 @@
     "provenance": {
      "$ref": "https://psma.com/peas/utils.json#/$defs/provenance",
      "$comment": "Alias to the canonical PEAS provenance (the former inline copy was byte-identical)."
+    },
+    "rfBandBase": {
+     "$ref": "https://psma.com/peas/utils.json#/$defs/rfBandBase"
+    },
+    "rfAttenuationPoint": {
+     "$ref": "https://psma.com/peas/utils.json#/$defs/rfAttenuationPoint"
+    },
+    "rfPowerRating": {
+     "$ref": "https://psma.com/peas/utils.json#/$defs/rfPowerRating"
     }
    }
   },
@@ -9986,7 +10316,7 @@
    "$schema": "https://json-schema.org/draft/2020-12/schema",
    "$id": "https://psma.com/peas/peas.json",
    "title": "PEAS",
-   "description": "Power Electronics Agnostic Structure — Universal container for any electronic component. A valid MAS / CAS / SAS / RAS / controller / connector / analog / timeBase / EMAS (relay, switch, protection) / TMAS (thermal management) document is also a valid PEAS.",
+   "description": "Power Electronics Agnostic Structure — Universal container for any electronic component. A valid MAS / CAS / SAS / RAS / controller / connector / analog / timeBase / EMAS (relay, switch, protection) / TMAS (thermal management) / FAS (filter) / RFAS (rf) document is also a valid PEAS.",
    "type": "object",
    "additionalProperties": false,
    "required": [
@@ -10010,6 +10340,9 @@
     },
     "controller": {
      "$comment": "Validated by the top-level oneOf; declared here only so the closed root permits the key."
+    },
+    "filter": {
+     "$ref": "https://psma.com/fas/filter.json"
     },
     "inputs": {
      "description": "Per-component design requirements and operating points. `designRequirements` is ALWAYS required — it is the ideal-simulation seed that the librarian uses to bind a real part and that is retained post-binding as the spec the part met. Its concrete shape is pinned to the discriminator branch (magnetic/capacitor/semiconductor/resistor/controller/connector/analog/timeBase) by the if/then clauses at the bottom of this schema.",
@@ -10063,6 +10396,9 @@
     },
     "resistor": {
      "$comment": "Validated by the top-level oneOf; declared here only so the closed root permits the key."
+    },
+    "rf": {
+     "$ref": "https://psma.com/rfas/rf.json"
     },
     "schemaVersion": {
      "$ref": "https://psma.com/peas/utils.json#/$defs/schemaVersion"
@@ -10267,7 +10603,29 @@
      ]
     },
     {
-     "description": "Behavioral (mathematical model) component — an element whose constitutive relation is expressed as an analytic formula, a parametric Chan saturable-core model, or a coupled-inductor inductance matrix. Simulator-agnostic: CiasCircuitConverter generates the correct syntax for each target (ngspice B-element with ddt(), LTspice FLux=/Q= or Hc/Bs/…, L/K inductor-coupling cards, Verilog-A contribution statement).",
+     "description": "Filter part -- EMI power-line filter or signal-line / feedthrough EMI filter -- defined by FAS. The families are discriminated INSIDE the object by a family key (`powerLineFilter` | `signalLineFilter`, the TDAS / SAS pattern), so a new FAS family needs no PEAS edit. RF filters are RFAS (`rf`), simple 3-terminal feedthrough capacitors stay CAS, filtered connectors stay CONAS.",
+     "properties": {
+      "filter": {
+       "$ref": "https://psma.com/fas/filter.json"
+      }
+     },
+     "required": [
+      "filter"
+     ]
+    },
+    {
+     "description": "RF part -- antennas and RF filters -- defined by RFAS. The families are discriminated INSIDE the object by a family key (`antenna` | `rfFilter`; isolators, circulators, couplers and attenuators would join as further keys), so a new RFAS family needs no PEAS edit. EMI line filters are FAS (`filter`), baluns are MAS (`magnetic`, electrical subtype balun).",
+     "properties": {
+      "rf": {
+       "$ref": "https://psma.com/rfas/rf.json"
+      }
+     },
+     "required": [
+      "rf"
+     ]
+    },
+    {
+     "description": "Behavioral (mathematical model) component — an element whose constitutive relation is expressed as an analytic formula, a piecewise-linear charge table, a piecewise-linear capacitance table, a piecewise-linear (threshold voltage + slope resistance) diode, a parametric Chan saturable-core model, or a coupled-inductor inductance matrix. Simulator-agnostic: CiasCircuitConverter generates the correct syntax for each target (ngspice B-element with ddt(), LTspice FLux=/Q= or Hc/Bs/…, L/K inductor-coupling cards, Verilog-A contribution statement).",
      "properties": {
       "behavioral": {
        "$ref": "#/$defs/behavioral"
@@ -10614,6 +10972,42 @@
        }
       }
      }
+    },
+    {
+     "if": {
+      "required": [
+       "filter"
+      ]
+     },
+     "then": {
+      "properties": {
+       "inputs": {
+        "properties": {
+         "designRequirements": {
+          "$ref": "https://psma.com/fas/inputs/designRequirements.json"
+         }
+        }
+       }
+      }
+     }
+    },
+    {
+     "if": {
+      "required": [
+       "rf"
+      ]
+     },
+     "then": {
+      "properties": {
+       "inputs": {
+        "properties": {
+         "designRequirements": {
+          "$ref": "https://psma.com/rfas/inputs/designRequirements.json"
+         }
+        }
+       }
+      }
+     }
     }
    ],
    "$defs": {
@@ -10630,7 +11024,7 @@
     },
     "behavioral": {
      "title": "Behavioral",
-     "description": "An element whose constitutive relation is given analytically. Most natures are two-terminal (expression-based flux linkage Ψ(i) or charge Q(v,i), the parametric Chan saturable-core model); 'controlled'/'source'/'switch'/'frequencyResponse' name their own pins explicitly, and 'coupledInductors' is the one 2N-terminal nature (N windings, matrix-defined). Variables in expressions are fixed by convention: i = port current [A], v = branch voltage [V], temp = temperature [°C], time = simulation time [s]; standard math functions (exp, abs, sqrt, sin, cos, atan, log) are valid. time maps to LTspice/ngspice `time` and Verilog-A $abstime; it enables soft-start ramps and bespoke stimuli without dedicated natures.",
+     "description": "An element whose constitutive relation is given analytically. Most natures are two-terminal (expression-based flux linkage Ψ(i) or charge Q(v,i), 'piecewiseLinearCharge' (a breakpoint table Q(v)), 'piecewiseLinearCapacitance' (a breakpoint table C(v), linear between points), 'piecewiseLinearDiode' (threshold voltage + slope resistance, pins 'anode'/'cathode'), the parametric Chan saturable-core model); 'controlled'/'source'/'switch'/'frequencyResponse' name their own pins explicitly, and 'coupledInductors' is the one 2N-terminal nature (N windings, matrix-defined). Variables in expressions are fixed by convention: i = port current [A], v = branch voltage [V], temp = temperature [°C], time = simulation time [s]; standard math functions (exp, abs, sqrt, sin, cos, atan, log) are valid. time maps to LTspice/ngspice `time` and Verilog-A $abstime; it enables soft-start ramps and bespoke stimuli without dedicated natures.",
      "oneOf": [
       {
        "description": "Expression-based constitutive relation. nature='flux' defines Ψ(i)=expression [V·s]; nature='charge' defines Q(v,i)=expression [C]. CiasCircuitConverter emits: LTspice→FLux=/Q= with x=i or x=v; ngspice→B-element with V=ddt(expr(I(Vsense))) or I=ddt(expr(V(a,b))); Verilog-A→Phi(br)<+expr or Q(br)<+expr.",
@@ -10653,6 +11047,166 @@
          "type": "string",
          "minLength": 1,
          "description": "Analytic expression using i (this component's own port current [A]), v (its branch voltage [V]), i(<designator>) (the branch current of a sibling 'source' component in the same brick — e.g. a shared port-current sense), and standard math functions. E.g. '1e-9*i*(12.897*exp(-0.04309*abs(i))+119.58*exp(-0.8347*abs(i)))'."
+        },
+        "variableRange": {
+         "type": "object",
+         "additionalProperties": false,
+         "required": [
+          "minimum",
+          "maximum"
+         ],
+         "properties": {
+          "minimum": {
+           "type": "number"
+          },
+          "maximum": {
+           "type": "number"
+          }
+         },
+         "description": "Range of the element's own variable (v [V] for charge, i [A] for flux) over which the expression's slope scales its implicit realization"
+        }
+       }
+      },
+      {
+       "description": "Piecewise-linear charge capacitor: Q(v) given by breakpoints and linear between them, so the capacitance is constant on each segment (C = dQ/dv) and changes only at a breakpoint. Two-terminal, pins '1' and '2'; v = V(1) - V(2); Q is the charge on pin 1. Structured, so no consumer parses expression text. Used for nonlinear device capacitances, e.g. a MOSFET output capacitance lowered from SAS curves.cossVsVds (the C(v)-to-Q(v) integration rule belongs to that lowering). Q(v) is defined only on [first voltage, last voltage]: a circuit solver MUST refuse a solution that leaves that range (never extrapolate or clamp); an emitter for a simulator that cannot refuse states the range in the deck so the result can be checked against it. Voltages strictly ascending and charges non-decreasing (C >= 0): consumers validate both and throw on violation (a schema cannot compare array items). CiasCircuitConverter emits: LTspice -> C<name> n1 n2 Q=table(x, v1,q1, ...); ngspice -> a 0 V series sense plus B-element I=ddt(pwl(V(n1,n2), v1,q1, ...)), as for nature 'charge'.",
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "nature",
+        "points"
+       ],
+       "properties": {
+        "nature": {
+         "type": "string",
+         "const": "piecewiseLinearCharge"
+        },
+        "points": {
+         "type": "array",
+         "minItems": 2,
+         "description": "Breakpoints (voltage, charge), ascending in voltage.",
+         "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+           "voltage",
+           "charge"
+          ],
+          "properties": {
+           "voltage": {
+            "type": "number",
+            "description": "Branch voltage v = V(1) - V(2) at this breakpoint [V]."
+           },
+           "charge": {
+            "type": "number",
+            "description": "Charge Q(v) at this breakpoint [C], on one common reference for all points (only differences enter the circuit)."
+           }
+          }
+         }
+        }
+       }
+      },
+      {
+       "description": "Piecewise-linear capacitance: C(v) given at breakpoints and linear between them, so C is continuous and passes through every breakpoint, and Q(v) = integral of C dv is quadratic on each segment (charge differences between breakpoints are exactly the trapezoid of the breakpoint capacitances). Two-terminal, pins '1' and '2'; v = V(1) - V(2); Q is the charge on pin 1. Used for nonlinear device capacitances measured as C(v), e.g. a MOSFET output capacitance lowered from SAS curves.cossVsVds. Defined only on [first voltage, last voltage]: a circuit solver MUST refuse a solution that leaves that range (never extrapolate or clamp); an emitter for a simulator that cannot refuse states the range in the deck. Voltages strictly ascending and every capacitance > 0: consumers validate both and throw on violation. CiasCircuitConverter emits: ngspice -> the aux-node implicit capacitor of piecewiseLinearCharge with Q(v) written as C1*(v-v1) + sum_k (s_k - s_k-1)/2 * uramp(v-v_k)^2 (s_k = segment slope of C); LTspice -> C<name> n1 n2 Q=<same expression in x>.",
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "nature",
+        "points"
+       ],
+       "properties": {
+        "nature": {
+         "type": "string",
+         "const": "piecewiseLinearCapacitance"
+        },
+        "points": {
+         "type": "array",
+         "minItems": 2,
+         "description": "Breakpoints (voltage, capacitance), ascending in voltage.",
+         "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+           "voltage",
+           "capacitance"
+          ],
+          "properties": {
+           "voltage": {
+            "type": "number",
+            "description": "Branch voltage v = V(1) - V(2) at this breakpoint [V]."
+           },
+           "capacitance": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "description": "Small-signal capacitance dQ/dv at this breakpoint [F]."
+           }
+          }
+         }
+        }
+       }
+      },
+      {
+       "description": "Piecewise-linear diode: an ideal rectifier in series with a threshold voltage and a slope resistance, the (Vf, Rd) diode model. Two-terminal, pins 'anode' and 'cathode'; v = V(anode) - V(cathode); i is the current entering the anode. Conduction branch: i_d = (v - thresholdVoltage) / slopeResistance for v > thresholdVoltage, else 0; the characteristic is continuous, so the branch turns on at v = thresholdVoltage and off at i_d = 0, which is the same instant. offState states the off behaviour explicitly (no default): 'open' (no current while off) or 'parallelConductance' (a conductance G across the pins in both states). So i(v) = G*v + max(0, v - thresholdVoltage) / slopeResistance (G = 0 for 'open'): continuous, non-decreasing, piecewise linear with one breakpoint. The atom has no reverse breakdown, no junction capacitance and no reverse recovery (separate atoms or separate models), and holds at one temperature (the lowering's choice). How the parameters were obtained (fitted current range, residual) is lowering metadata, not part of the atom. Used for discrete diodes and MOSFET body diodes lowered from SAS forward curves. CiasCircuitConverter emits, identically for ngspice and LTspice: B<name> <anode> <cathode> I=[G*V(<anode>,<cathode>)+]max(V(<anode>,<cathode>)-<thresholdVoltage>,0)/<slopeResistance>, the G term only for 'parallelConductance'.",
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "nature",
+        "thresholdVoltage",
+        "slopeResistance",
+        "offState"
+       ],
+       "properties": {
+        "nature": {
+         "type": "string",
+         "const": "piecewiseLinearDiode"
+        },
+        "thresholdVoltage": {
+         "type": "number",
+         "minimum": 0,
+         "description": "Vf [V]: the voltage v at which the conduction branch starts to conduct, the intercept of the straight-line forward characteristic (IEC 60747 threshold voltage V(T0)). Not a datasheet forward voltage at a test current."
+        },
+        "slopeResistance": {
+         "type": "number",
+         "exclusiveMinimum": 0,
+         "description": "Rd [Ohm]: slope of the conducting forward characteristic, dv/di_d (IEC 60747 slope resistance r_T)."
+        },
+        "offState": {
+         "description": "What the diode conducts while its conduction branch is off. Stated by the producer; there is no default.",
+         "oneOf": [
+          {
+           "title": "openOffState",
+           "type": "object",
+           "additionalProperties": false,
+           "required": [
+            "kind"
+           ],
+           "properties": {
+            "kind": {
+             "const": "open",
+             "description": "No current while off: the conduction branch is removed (i = 0 for v <= thresholdVoltage)."
+            }
+           }
+          },
+          {
+           "title": "parallelConductanceOffState",
+           "type": "object",
+           "additionalProperties": false,
+           "required": [
+            "kind",
+            "conductance"
+           ],
+           "properties": {
+            "kind": {
+             "const": "parallelConductance",
+             "description": "A linear conductance across anode-cathode, present in both states, so i = conductance * v while off."
+            },
+            "conductance": {
+             "type": "number",
+             "exclusiveMinimum": 0,
+             "description": "G [S]."
+            }
+           }
+          }
+         ]
         }
        }
       },
@@ -11365,6 +11919,45 @@
       }
      }
     },
+    "conditionedCurve": {
+     "title": "conditionedCurve",
+     "description": "A PEAS curve that states at least one measurement condition: one member of a curveFamily. Same fields as curve; conditions is required and non-empty.",
+     "allOf": [
+      {
+       "$ref": "#/$defs/curve"
+      }
+     ],
+     "required": [
+      "conditions"
+     ],
+     "properties": {
+      "conditions": {
+       "minProperties": 1
+      }
+     }
+    },
+    "curveFamily": {
+     "title": "curveFamily",
+     "description": "Two or more curves of one characteristic, one per condition set the datasheet plots (e.g. V_F(I_F) at Tj = 25, 125 and 175 degC; R_DS(on)(I_D) at V_GS = 4.5 and 10 V). Every member states its conditions, and the members differ in the value of at least one condition. JSON Schema cannot compare members, so the ingest gate checks that the condition sets are distinct. A characteristic plotted at one condition set is stored as a single curve, not as a one-member family.",
+     "type": "array",
+     "minItems": 2,
+     "uniqueItems": true,
+     "items": {
+      "$ref": "#/$defs/conditionedCurve"
+     }
+    },
+    "curveOrFamily": {
+     "title": "curveOrFamily",
+     "description": "A curve slot: either one curve (the shape every slot had before 2026-12) or a curveFamily of conditioned curves. The two branches are disjoint by JSON type (object vs array).",
+     "oneOf": [
+      {
+       "$ref": "#/$defs/curve"
+      },
+      {
+       "$ref": "#/$defs/curveFamily"
+      }
+     ]
+    },
     "numberArray": {
      "title": "numberArray",
      "type": "array",
@@ -11374,7 +11967,7 @@
      }
     },
     "connectionType": {
-     "description": "PCB / terminal connection type. Superset of MAS schemas/utils.json#/$defs/connectionType: includes every MAS value (pin, screw, smt, flyingLead, tht, pcbPad) plus PEAS-only additions (chassis). Case-style aligned to MAS (lowerCamelCase) since MAS is the IEC standard candidate.",
+     "description": "PCB / terminal connection type. Superset of MAS schemas/utils.json#/$defs/connectionType: includes every MAS value (pin, screw, smt, flyingLead, tht, pcbPad) plus PEAS-only additions (chassis). Case-style aligned to MAS (lowerCamelCase) since MAS is the IEC standard candidate. junction: no terminal; the wire end is spliced inside the part to every other connection carrying the same pinName (the node's name).",
      "type": "string",
      "title": "connectionType",
      "enum": [
@@ -11384,7 +11977,8 @@
       "flyingLead",
       "tht",
       "pcbPad",
-      "chassis"
+      "chassis",
+      "junction"
      ]
     },
     "distributorInfo": {
@@ -11484,10 +12078,44 @@
         "null"
        ],
        "description": "Lead time in weeks from this distributor."
+      },
+      "priceBreaks": {
+       "description": "Quantity price breaks this distributor (or the manufacturer, when name is the manufacturer) quotes for this part: one entry per tier, the unit price that applies from that order quantity up to the next tier's quantity. Dated by updatedAt. cost is unchanged and stays the single headline unit cost.",
+       "type": "array",
+       "minItems": 1,
+       "items": {
+        "$ref": "#/$defs/priceBreak"
+       }
       }
      },
      "required": [
       "name"
+     ],
+     "additionalProperties": false
+    },
+    "priceBreak": {
+     "title": "priceBreak",
+     "description": "One quantity price tier: the unit price that applies when at least `quantity` pieces are ordered (up to the next tier's quantity).",
+     "type": "object",
+     "properties": {
+      "quantity": {
+       "type": "integer",
+       "minimum": 1,
+       "description": "Order quantity in pieces from which this unit price applies (the tier's lower bound, e.g. 1, 100, 250, 1000)."
+      },
+      "unitPrice": {
+       "type": "number",
+       "minimum": 0,
+       "description": "Price per piece at this tier, in `currency`."
+      },
+      "currency": {
+       "$ref": "#/$defs/currencyAmount/properties/currency"
+      }
+     },
+     "required": [
+      "quantity",
+      "unitPrice",
+      "currency"
      ],
      "additionalProperties": false
     },
@@ -11623,7 +12251,7 @@
     },
     "datasheetInfoThermalSemiconductor": {
      "title": "datasheetInfoThermalSemiconductor",
-     "description": "Semiconductor-specific thermal section for datasheetInfo: junction thermal resistances, temperature limits, and an optional Foster RC-ladder model.",
+     "description": "Semiconductor-specific thermal section for datasheetInfo: junction thermal resistances, junction temperature limits, the ambient operating and storage temperature ranges, and an optional Foster RC-ladder model.",
      "type": "object",
      "properties": {
       "thermalResistanceJunctionCase": {
@@ -11638,6 +12266,10 @@
        "description": "Case-to-heatsink thermal resistance R_th(c-s), in K/W.",
        "type": "number"
       },
+      "thermalResistanceJunctionSolderPoint": {
+       "description": "Junction-to-solder-point thermal resistance R_th(j-s) (R_thJS, R_thJSP), in K/W.",
+       "type": "number"
+      },
       "junctionTemperatureMax": {
        "description": "Absolute maximum junction temperature T_j(max), in °C.",
        "type": "number"
@@ -11645,6 +12277,14 @@
       "junctionTemperatureMin": {
        "description": "Minimum junction temperature T_j(min), in °C.",
        "type": "number"
+      },
+      "operatingTemperature": {
+       "description": "Ambient (free-air) operating temperature range T_opr / T_amb, in °C: minimum and maximum. This is the AMBIENT range, not the junction range (junctionTemperatureMin / junctionTemperatureMax). Same name and type as datasheetInfoThermal.operatingTemperature.",
+       "$ref": "#/$defs/dimensionWithTolerance"
+      },
+      "storageTemperature": {
+       "description": "Non-operating storage temperature range T_stg, in °C: minimum and maximum.",
+       "$ref": "#/$defs/dimensionWithTolerance"
       },
       "fosterNetwork": {
        "description": "Foster RC ladder thermal model. Each element is {resistance: K/W, timeConstant: seconds} in order from junction outward.",
@@ -11768,6 +12408,14 @@
        "type": "string",
        "description": "Manufacturer order code"
       },
+      "orderableCodes": {
+       "description": "Every orderable code the manufacturer itself prints for THIS part, other than `reference`: the packing, reel-size, package or grade variants it lists under this same part (TI orderable part numbers under a generic part number, Infineon ordering codes under a product name). Each code is covered by this record's datasheetInfo; a code whose data differ from it is a separate part and gets its own record. Codes are kept exactly as printed (a hyphen can be identity: Eaton 10BJ6-0A is not 10BJ60A). Never derived from a suffix pattern, never a distributor's code. The evidence goes in the record's provenance[] with fields: [\"manufacturerInfo.orderableCodes\"], as for substitutesInfo.",
+       "type": "array",
+       "minItems": 1,
+       "items": {
+        "$ref": "#/$defs/orderableCode"
+       }
+      },
       "datasheetUrl": {
        "type": "string",
        "format": "uri",
@@ -11792,6 +12440,50 @@
      },
      "required": [
       "name"
+     ]
+    },
+    "orderableCode": {
+     "title": "orderableCode",
+     "description": "One orderable code of a part, as its manufacturer prints it, with the packing facts the manufacturer states for that code. Only `code` is required: the other keys are written when the manufacturer states them for this code, never inferred from letters in the code.",
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "code"
+     ],
+     "properties": {
+      "code": {
+       "type": "string",
+       "pattern": "\\S",
+       "description": "The orderable code exactly as the manufacturer prints it (case, hyphens, slashes and spaces kept)."
+      },
+      "packing": {
+       "$ref": "#/$defs/packingKind"
+      },
+      "quantity": {
+       "type": "integer",
+       "minimum": 1,
+       "description": "Pieces per packing unit (one reel, tray, tube or bag) for this code, as the manufacturer states it."
+      },
+      "package": {
+       "type": "string",
+       "description": "The manufacturer's package name for this code (e.g. 'PG-TO263-3'), when the manufacturer lists one per code."
+      },
+      "status": {
+       "$ref": "#/$defs/manufacturerInfo/properties/status",
+       "description": "Production status of this code as the manufacturer lists it; may differ from the part's (a discontinued reel size of a part still in production)."
+      }
+     }
+    },
+    "packingKind": {
+     "title": "packingKind",
+     "description": "How the pieces of one orderable code are delivered, as the manufacturer names it. Cut tape is not a value: it is a distributor service, not a manufacturer code.",
+     "type": "string",
+     "enum": [
+      "tape-and-reel",
+      "ammo-pack",
+      "tray",
+      "tube",
+      "bulk"
      ]
     },
     "resultOrigin": {
@@ -12442,7 +13134,7 @@
       "additionalProperties": false,
       "properties": {
        "source": {
-        "description": "Kind of source this data came from. 'derived' marks values COMPUTED from other fields of the same record (never measured, never read from a document) — a derived entry must say how in `derivation`, so a consumer can distinguish vendor fact from arithmetic.",
+        "description": "Kind of source this data came from. 'derived' marks values COMPUTED from other fields of the same record (never measured, never read from a document) — a derived entry must say how in `derivation`, so a consumer can distinguish vendor fact from arithmetic. 'convention' marks a value that no document of the record states and that was fixed by an agreed convention of the data set (for example a 25 °C room-temperature ambient); such an entry must name the convention in `derivation` and the fields it fills in `fields`. It is neither measured, nor read from a document, nor computed from other fields. 'standard' marks a value read from a published standard or specification that governs the part (a MIL-PRF / MIL-STD specification and its slash sheets, an IEC / EN / UL / JEDEC / AEC standard), not from a maker's document; the entry names the document and clause in `sourceName`, links the official copy in `sourceUrl`, and lists the fields it fills in `fields`. 'manufacturerSimulationModel' marks a value read from the manufacturer's own simulation model of the part (a SPICE / PSpice / TINA / SIMPLIS subcircuit or model library the maker publishes), or measured by black-box characterisation of that model on a simulation bench when the model is encrypted; it is used only for values the datasheet does not print, and the datasheet wins wherever both state a value. The entry names the model file and its revision in `sourceName`, links the vendor's download page in `sourceUrl`, states in `verificationMethod` the subcircuit element or parameter read or the characterisation bench (what was swept, under which conditions), and lists the fields it fills in `fields`.",
         "type": "string",
         "enum": [
          "manufacturerDatasheet",
@@ -12452,7 +13144,10 @@
          "librarianEnrichment",
          "scrape",
          "manual",
-         "derived"
+         "derived",
+         "convention",
+         "standard",
+         "manufacturerSimulationModel"
         ]
        },
        "verification": {
@@ -12483,7 +13178,7 @@
         "type": "string"
        },
        "derivation": {
-        "description": "For source='derived': the rule the value follows, as a short phrase (e.g. 'contact array from pitch, positions and rows', 'IPC-7351B nominal land pattern for the case code'). No field paths, scripts, tools, ticket numbers or reasoning.",
+        "description": "For source='derived': the rule the value follows, as a short phrase (e.g. 'contact array from pitch, positions and rows', 'IPC-7351B nominal land pattern for the case code'). For source='convention': the convention applied, as a short phrase (e.g. 'room-temperature convention: 25 °C ambient, the documents state no test ambient'). No field paths, scripts, tools, ticket numbers or reasoning.",
         "type": "string"
        },
        "retracted": {
@@ -12569,7 +13264,7 @@
     },
     "pinFunction": {
      "title": "pinFunction",
-     "description": "Normalized electrical ROLE of one physical terminal — the family-wide controlled vocabulary, hoisted to PEAS (2026-08) from the previously divergent module-local copies (AAS pinout.function 25-value enum, CONAS contactSystem signalRole 7-value enum, CTAS pins.function free string). One vocabulary so a controller's 'ground' and an op-amp's 'ground' are machine-comparable. This is the ROLE axis only: electrical direction is implied by the role (dataIn/dataOut), active level lives in pin.polarity, output topology in family extensions (AAS outputStage), and pad geometry in landPattern. Values are grouped: generic (signal/power/ground/shield/mechanical/noConnect/doNotConnect/other), differential pair halves, analog amplifier roles, supply rails, control, digital data/bus, power-semiconductor terminals, magnetic winding ends, resistive-element terminals, and the power-controller vocabulary merged from CTAS controllerPinFunction (2026-08; normalized on merge: gnd->ground, and the duplicate feedback/compensation/enable/address/noConnect/gate entries deduplicated). 'mechanical' is a terminal with no electrical function (mounting post, board-lock). 'doNotConnect' is a datasheet DNC (internally bonded — must stay open), distinct from 'noConnect' (not bonded). Resistive-element terminals (potentiometers, trimmers, digital potentiometers): 'terminalA' / 'terminalB' = the two ends of the resistive element (datasheet A / B, or the numbered end terminals), 'wiper' = the movable tap (W); a rheostat that brings out only one end and the wiper uses that end's role plus 'wiper'. 'tap' stays the magnetic winding tap. Thyristor terminals (2026-10): 'mainTerminal1' / 'mainTerminal2' = the two main terminals of a bidirectional thyristor (triac MT1/MT2, datasheet 'T1'/'T2' or 'A1'/'A2'; the gate is referred to MT1), and the two symmetrical terminals of a bidirectional surge protector (Bourns 'T'/'R', 'A'/'B'); an SCR uses anode/cathode/gate.",
+     "description": "Normalized electrical ROLE of one physical terminal — the family-wide controlled vocabulary, hoisted to PEAS (2026-08) from the previously divergent module-local copies (AAS pinout.function 25-value enum, CONAS contactSystem signalRole 7-value enum, CTAS pins.function free string). One vocabulary so a controller's 'ground' and an op-amp's 'ground' are machine-comparable. This is the ROLE axis only: electrical direction is implied by the role (dataIn/dataOut), active level lives in pin.polarity, output topology in family extensions (AAS outputStage), and pad geometry in landPattern. Values are grouped: generic (signal/power/ground/shield/mechanical/noConnect/doNotConnect/other), differential pair halves, analog amplifier roles, supply rails, control, digital data/bus, power-semiconductor terminals, magnetic winding ends, resistive-element terminals, and the power-controller vocabulary merged from CTAS controllerPinFunction (2026-08; normalized on merge: gnd->ground, and the duplicate feedback/compensation/enable/address/noConnect/gate entries deduplicated). 'mechanical' is a terminal with no electrical function (mounting post, board-lock). 'doNotConnect' is a datasheet DNC (internally bonded — must stay open), distinct from 'noConnect' (not bonded). Resistive-element terminals (potentiometers, trimmers, digital potentiometers): 'terminalA' / 'terminalB' = the two ends of the resistive element (datasheet A / B, or the numbered end terminals), 'wiper' = the movable tap (W); a rheostat that brings out only one end and the wiper uses that end's role plus 'wiper'. 'tap' stays the magnetic winding tap. Thyristor terminals (2026-10): 'mainTerminal1' / 'mainTerminal2' = the two main terminals of a bidirectional thyristor (triac MT1/MT2, datasheet 'T1'/'T2' or 'A1'/'A2'; the gate is referred to MT1), and the two symmetrical terminals of a bidirectional surge protector (Bourns 'T'/'R', 'A'/'B'); an SCR uses anode/cathode/gate. Magnetic winding terminals (PEAS-RFC 0004): 'windingStart' is the polarity-dot end of a winding as the datasheet schematic marks it, 'windingEnd' its other end, 'tap' an intermediate terminal; 'windingTerminal' is an end terminal of a winding whose datasheet prints no polarity mark, so which end is the start is not stated. 'windingTerminal' is never used when the polarity is known, and a body or orientation dot ('dot locates pin 1') is not a polarity mark.",
      "type": "string",
      "enum": [
       "signal",
@@ -12618,6 +13313,7 @@
       "windingStart",
       "windingEnd",
       "tap",
+      "windingTerminal",
       "terminalA",
       "terminalB",
       "wiper",
@@ -12882,6 +13578,85 @@
      "required": [
       "uri",
       "format"
+     ]
+    },
+    "rfBandBase": {
+     "title": "rfBandBase",
+     "description": "One frequency band (one column) of an RF part's datasheet table. Open base: modules extend it by allOf and seal the composed object with top-level unevaluatedProperties:false. Loss figures are positive dB magnitudes as printed (dB is a documented SI exception, like dBA); a sheet printing 'Return loss < -10 dB' is stored as returnLoss.minimum = 10. dimensionWithTolerance keeps the sheet's min/typ/max columns: minimum = Min., nominal = Typ., maximum = Max.",
+     "type": "object",
+     "properties": {
+      "name": {
+       "description": "Band label as printed (e.g. 'GPS L1', '2.4 GHz band'). Omit when the sheet has one unnamed band.",
+       "type": "string"
+      },
+      "frequency": {
+       "description": "Band edges in Hz: minimum = lower edge, maximum = upper edge. nominal = centre frequency, only when the sheet prints one.",
+       "$ref": "#/$defs/dimensionWithTolerance"
+      },
+      "insertionLoss": {
+       "description": "Insertion loss over the band, in dB (positive).",
+       "$ref": "#/$defs/dimensionWithTolerance"
+      },
+      "returnLoss": {
+       "description": "Return loss over the band, in dB (positive). A sheet that prints VSWR instead uses vswr; do not convert one into the other.",
+       "$ref": "#/$defs/dimensionWithTolerance"
+      },
+      "vswr": {
+       "description": "Voltage standing-wave ratio over the band, dimensionless (>= 1).",
+       "$ref": "#/$defs/dimensionWithTolerance"
+      }
+     },
+     "required": [
+      "frequency"
+     ]
+    },
+    "rfAttenuationPoint": {
+     "title": "rfAttenuationPoint",
+     "description": "One out-of-band attenuation / rejection row: attenuation at a frequency (frequency.nominal) or over a frequency range (frequency.minimum / maximum), in dB (positive).",
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "frequency": {
+       "description": "Frequency or range, in Hz.",
+       "$ref": "#/$defs/dimensionWithTolerance"
+      },
+      "attenuation": {
+       "description": "Attenuation in dB (positive); minimum = guaranteed, nominal = typical.",
+       "$ref": "#/$defs/dimensionWithTolerance"
+      }
+     },
+     "required": [
+      "frequency",
+      "attenuation"
+     ]
+    },
+    "rfPowerRating": {
+     "title": "rfPowerRating",
+     "description": "RF power the part handles, in W. A sheet printing dBm is converted (P = 10^(dBm/10) mW). One entry per printed temperature / signal condition.",
+     "type": "object",
+     "additionalProperties": false,
+     "properties": {
+      "power": {
+       "description": "Power in W.",
+       "type": "number",
+       "exclusiveMinimum": 0
+      },
+      "temperature": {
+       "description": "Ambient or base temperature of the rating, in degrees Celsius, when printed.",
+       "type": "number"
+      },
+      "signal": {
+       "description": "Signal the rating applies to. Absent = not stated.",
+       "type": "string",
+       "enum": [
+        "continuousWave",
+        "peak",
+        "average"
+       ]
+      }
+     },
+     "required": [
+      "power"
      ]
     },
     "schemaVersion": {

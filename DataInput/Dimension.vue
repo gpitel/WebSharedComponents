@@ -5,8 +5,12 @@ import DimensionUnit from './DimensionUnit.vue'
 import InputNumber from './DecimalInputNumber.js'
 </script>
 <script>
+import { ADAPTIVE_NUMBER_STEPS, adaptiveNumberStep } from '../assets/js/numberSteps.js'
+
 export default {
     components: { InputNumber },
+    // The +/- step follows the value's size when the host app asks for it (numberSteps.js).
+    inject: { adaptiveNumberSteps: { from: ADAPTIVE_NUMBER_STEPS, default: false } },
     emits: ['update'],
     props: {
         // --- Binding ---
@@ -126,14 +130,18 @@ export default {
         }
     },
     watch: {
+        // A refresh, not an edit: forceUpdate re-reads the stored value for display. It used to
+        // emit 'update' like a typed value, so every parent took a display refresh for a user
+        // edit; opening a wizard-generated operating point rebuilt its waveforms from their
+        // summary values and dropped the wizard's samples.
         forceUpdate() {
-            if (!isNaN(this.modelValue[this.name])) this.update(this.modelValue[this.name])
+            if (!isNaN(this.modelValue[this.name])) this.update(this.modelValue[this.name], { refresh: true })
         },
         // Switching the unit system re-reads the SI value in the new units.
         activeUnitSystem() {
             this.localData.multiplier = null
             if (this.modelValue[this.name] != null && !isNaN(this.modelValue[this.name])) {
-                this.update(this.modelValue[this.name])
+                this.update(this.modelValue[this.name], { refresh: true })
             }
             this.inputKey += 1
         },
@@ -144,6 +152,9 @@ export default {
         },
         displayUnitEntries() {
             return displayEntries(this.unit)
+        },
+        numberStep() {
+            return this.adaptiveNumberSteps ? adaptiveNumberStep(this.displayValue, this.numberDecimals) : 1
         },
         displayValue() {
             if (this.localData.scaledValue == null) return null
@@ -208,16 +219,40 @@ export default {
             }
             return actualValue
         },
-        update(actualValue) {
+        // Shows zero without touching the stored value (see update's refresh of a sub-resolution value).
+        showZero() {
+            this.errorMessages = ''
+            if (this.displayUnitEntries != null) {
+                const entry = bestEntry(0, this.displayUnitEntries)
+                this.localData.multiplier = entry.value
+                this.localData.scaledValue = removeTrailingZeroes(toDisplay(0, entry), this.numberDecimals)
+                return
+            }
+            this.localData.scaledValue = 0
+            if (this.defaultZeroUnit != null) this.localData.multiplier = this.defaultZeroUnit
+            else if (this.localData.multiplier == null) this.localData.multiplier = 1
+        },
+        // refresh: the value is the stored one, re-read for display. It is reported as an edit
+        // only when clamping changed it, because then the stored value really changes.
+        update(actualValue, { refresh = false } = {}) {
             if (this.optional && (actualValue === null || actualValue === undefined
                 || actualValue === '' || Number.isNaN(Number(actualValue)))) {
                 this.localData.scaledValue = null
                 this.errorMessages = ''
                 this.modelValue[this.name] = null
-                this.$emit('update', null, this.name)
+                if (!refresh) this.$emit('update', null, this.name)
                 return
             }
-            actualValue = this.clampValue(Number(actualValue))
+            const requested = Number(actualValue)
+            // A signed stored value smaller than the field's resolution (e.g. a zero-mean waveform's offset,
+            // -1e-14 V) is zero to this field: re-reading it shows 0 and writes nothing. Clamping it to
+            // -min would report an edit the user never made.
+            if (refresh && this.allowNegative && this.min != null && requested !== 0 && Math.abs(requested) < this.min) {
+                this.showZero()
+                return
+            }
+            actualValue = this.clampValue(requested)
+            const report = !refresh || actualValue !== requested
             if (this.displayUnitEntries != null) {
                 const entry = bestEntry(actualValue, this.displayUnitEntries)
                 this.localData.multiplier = entry.value
@@ -225,7 +260,7 @@ export default {
                 const hasError = this.checkErrors()
                 if (!hasError) {
                     this.modelValue[this.name] = actualValue
-                    this.$emit('update', actualValue, this.name)
+                    if (report) this.$emit('update', actualValue, this.name)
                 }
                 return
             }
@@ -245,7 +280,7 @@ export default {
             const hasError = this.checkErrors()
             if (!hasError) {
                 this.modelValue[this.name] = actualValue
-                this.$emit('update', actualValue, this.name)
+                if (report) this.$emit('update', actualValue, this.name)
             }
         },
         changeMultiplier(newMultiplier) {
@@ -360,6 +395,7 @@ export default {
                     :allow-empty="optional"
                     :placeholder="optional ? '—' : undefined"
                     :show-buttons="showButtons"
+                    :step="numberStep"
                     button-layout="stacked"
                     :class="['dim-input', unit == null && altUnit == null ? 'dim-input-full' : 'dim-input-with-unit', showButtons ? '' : 'dim-input-no-buttons']"
                 />

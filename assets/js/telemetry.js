@@ -63,7 +63,7 @@ function trackUmami(eventName, props) {
 // design from the registered provider; pass it explicitly for tools that work
 // on a local MAS (e.g. cross-referencers). `stage` is derived from the event
 // type unless overridden.
-export function recordDesign({ event_type, source, mas, stage, topology, result_count = null }) {
+export function recordDesign({ event_type, source, mas, stage, topology, result_count = null, error_code, error_message }) {
     let masData = (mas !== undefined)
         ? mas
         : (_ctx && _ctx.masProvider ? _ctx.masProvider() : null);
@@ -91,6 +91,8 @@ export function recordDesign({ event_type, source, mas, stage, topology, result_
         stage: resolvedStage,
         topology: resolvedTopology,
         result_count,
+        error_code,
+        error_message,
         mas_data: masData || undefined,
     });
     // Same worthy interaction, mirrored to Umami (production-only, lightweight).
@@ -107,4 +109,71 @@ export function recordExport(fileName) {
         ? fileName.split('.').pop().toLowerCase()
         : 'file';
     recordDesign({ event_type: 'design_export', source: 'export/' + ext, mas });
+}
+
+// What failed, as a fixed code (ABT #3504). The backend refuses any other value (WebBackend api.py
+// TELEMETRY_ERROR_CODES, the same list), so failures are counted by code, never by the engine's message text.
+export const TELEMETRY_ERROR_CODES = Object.freeze({
+    ADVISER_NO_CANDIDATES: 'ADVISER_NO_CANDIDATES',          // an adviser ran and proposed nothing
+    ADVISER_FAILED: 'ADVISER_FAILED',                        // an adviser threw
+    WIZARD_RUN_FAILED: 'WIZARD_RUN_FAILED',                  // Analytical / Simulated / Design Magnetic threw
+    BUILDER_SIMULATION_FAILED: 'BUILDER_SIMULATION_FAILED',  // the builder / bench simulation was rejected
+    BUILDER_WIND_FAILED: 'BUILDER_WIND_FAILED',              // the builder / bench wind was rejected
+});
+const _errorCodes = new Set(Object.values(TELEMETRY_ERROR_CODES));
+
+function messageOf(error) {
+    if (error == null) return null;
+    return String(error.message ?? error);
+}
+
+// One failure: `error_code` says what failed (one of TELEMETRY_ERROR_CODES; anything else is a programming
+// error and throws), `error` is kept as the human message. The design is attached as in recordDesign.
+export function recordFailure({ error_code, source, error, mas, topology, result_count = null }) {
+    if (!_errorCodes.has(error_code)) {
+        throw new Error(`recordFailure: unknown telemetry error code '${error_code}'`);
+    }
+    recordDesign({ event_type: 'failure', source, mas, topology, result_count, error_code, error_message: messageOf(error) });
+}
+
+// An adviser run, recorded whatever its outcome (ABT #3504): its number of results (0 included), or the failure.
+// `run` is the adviser call; `countOf(result)` how many candidates it returned. The result (or the error) is
+// passed on unchanged. An adviser that reports "no candidate" by throwing an error with `noCandidate` set counts
+// as ADVISER_NO_CANDIDATES with result_count 0, not as a failed adviser.
+export async function recordAdviserRun({ source, mas, run, countOf }) {
+    let result;
+    try {
+        result = await run();
+    }
+    catch (error) {
+        try {
+            const noCandidate = error?.noCandidate === true;
+            recordFailure({
+                error_code: noCandidate ? TELEMETRY_ERROR_CODES.ADVISER_NO_CANDIDATES : TELEMETRY_ERROR_CODES.ADVISER_FAILED,
+                source, mas, error, result_count: noCandidate ? 0 : null,
+            });
+        } catch (_) { /* telemetry must never change what the adviser threw */ }
+        throw error;
+    }
+    try {
+        const count = countOf(result);
+        if (count === 0) {
+            recordFailure({ error_code: TELEMETRY_ERROR_CODES.ADVISER_NO_CANDIDATES, source, mas, result_count: 0 });
+        }
+        else {
+            recordDesign({ event_type: 'adviser_result', source, mas, result_count: count });
+        }
+    } catch (_) { /* telemetry must never break the app */ }
+    return result;
+}
+
+// Runs `run` and records a failure with `error_code` if it throws; the result or the error is passed on unchanged.
+export async function recordFailureOf({ error_code, source, mas, run }) {
+    try {
+        return await run();
+    }
+    catch (error) {
+        try { recordFailure({ error_code, source, mas, error }); } catch (_) { /* never change what `run` threw */ }
+        throw error;
+    }
 }

@@ -8,6 +8,8 @@ import InputGroup from 'primevue/inputgroup'
 import InputGroupAddon from 'primevue/inputgroupaddon'
 </script>
 <script>
+import { ADAPTIVE_NUMBER_STEPS, adaptiveNumberStep } from '../assets/js/numberSteps.js'
+
 const FIELDS = ['minimum', 'nominal', 'maximum']
 const SHORT = { minimum: 'Min.', nominal: 'Nom.', maximum: 'Max.' }
 const LONG = { minimum: 'Add minimum', nominal: 'Add nominal', maximum: 'Add maximum' }
@@ -15,6 +17,8 @@ const LONG = { minimum: 'Add minimum', nominal: 'Add nominal', maximum: 'Add max
 export default {
     components: { DimensionUnit, InputNumber, Button, InputText, InputGroup, InputGroupAddon },
     emits: ['update', 'changeText', 'hasError', 'accepted'],
+    // The +/- step follows the value's size when the host app asks for it (numberSteps.js).
+    inject: { adaptiveNumberSteps: { from: ADAPTIVE_NUMBER_STEPS, default: false } },
     props: {
         name: { type: String, required: true },
         unit: { type: String, required: false },
@@ -63,6 +67,9 @@ export default {
     },
     mounted() { this.checkErrors() },
     methods: {
+        numberStepFor(value) {
+            return this.adaptiveNumberSteps ? adaptiveNumberStep(value, 6) : 1
+        },
         toTitleCase,
         checkErrors() {
             let hasError = false
@@ -238,6 +245,7 @@ export default {
                         :max-fraction-digits="6"
                         :allow-empty="false"
                         show-buttons
+                        :step="numberStepFor(localData[field].scaledValue)"
                         button-layout="stacked"
                         :disabled="disabled"
                     />

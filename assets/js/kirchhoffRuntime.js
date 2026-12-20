@@ -19,6 +19,8 @@
 // existing `result.startsWith('Exception')` check throws loudly instead of silently faking a result.
 
 import * as Comlink from 'comlink';
+import { windingNamesFromEngine } from './windingNames.js';
+import { createEngineErrorRegistry } from './engineErrorEnvelope.js';
 
 let kh = null;
 let khProxy = null;
@@ -451,10 +453,10 @@ export function buildKhConverterSpec(topology, params, point = null) {
                : undefined;
     if (pinL != null) dr.magnetizingInductance = khDim(pinL);
     if (Array.isArray(params.desiredTurnsRatios) && params.desiredTurnsRatios.length) {
-        const t0 = params.desiredTurnsRatios[0];
-        dr.turnsRatios = KH_TURNS_RATIO_AT_INDEX_1.has(topology)
-            ? [{ nominal: 1 }, { nominal: t0 }]
-            : params.desiredTurnsRatios.map(t => ({ nominal: t }));
+        // Every output's typed ratio; the 1:1 demag / second-primary winding leads where the engine
+        // reads the outputs from index 1 (only the first output's ratio used to be forwarded).
+        const typed = params.desiredTurnsRatios.map(t => ({ nominal: t }));
+        dr.turnsRatios = KH_TURNS_RATIO_AT_INDEX_1.has(topology) ? [{ nominal: 1 }, ...typed] : typed;
     }
     // LLC-only explicit tank pins (override Lr/Cr verbatim) — SPEC §3.
     if (params.desiredResonantInductance != null) dr.desiredResonantInductance = params.desiredResonantInductance;
@@ -1132,18 +1134,24 @@ async function legacyConverterCall(workerProxy, name, args) {
         // processed and downstream MKF advisers all assume waveform span == 1/frequency; tiling
         // here once corrupted the adviser's physics). The wizard's Periods knob is display-only
         // and is applied in the chart layer (ConverterWizardBase tiles the plotted arrays).
-        const fullExcitations = khFullExcitations(out);
-        return { ...op, name: point.name, ...(fullExcitations ? { excitationsPerWinding: fullExcitations } : {}) };
+        const excitations = khFullExcitations(out) ?? op.excitationsPerWinding;
+        if (!Array.isArray(excitations)) throw new Error(`webKirchhoff: ${topology} returned no excitations for ${point.name}`);
+        const names = windingNamesFromEngine(excitations.map((excitation) => excitation.name));
+        return { ...op, name: point.name,
+            excitationsPerWinding: excitations.map((excitation, index) => ({ ...excitation, name: names[index] })) };
     });
 
     // Diagnostics: the first point's envelope (the shape every wizard reads), plus every point's own
     // envelope under inputVoltagePoints for the diagnostics card.
+    // windingNames: the envelope's windings carry no names, so the card gets the design's (ABT #3580).
+    const windingNames = reshaped.operatingPoints[0].excitationsPerWinding.map((excitation) => excitation.name);
     const diag = first.diagnostics == null ? null : {
         ...first.diagnostics,
+        windingNames,
         inputVoltagePoints: runs.points.map(({ point, out }) => ({
             name: point.name,
             inputVoltage: point.value,
-            diagnostics: out.diagnostics ?? null,
+            diagnostics: out.diagnostics == null ? null : { ...out.diagnostics, windingNames },
         })),
     };
     reshaped.diagnostics = diag;               // generic handle
@@ -1224,7 +1232,24 @@ export function terminateKirchhoffWorker() {
     }
 }
 
-function createKirchhoffProxy(workerProxy) {
+// Kirchhoff reports a refusal as one JSON envelope (src/ApiError.hpp); engineErrorEnvelope.js turns it into the legacy
+// "Exception: <text>" and keeps its code and data for khEngineErrorFor. The runtime's own refusals (watchdog, unmapped
+// functions) are plain text and pass through unchanged.
+const khEngineErrors = createEngineErrorRegistry('webKirchhoff');
+
+/**
+ * The structured Kirchhoff error behind an "Exception: ..." string this runtime returned (or an Error whose
+ * message is that string), or null when the string did not come from a coded engine refusal.
+ * @returns {{code: string, codeNumber: number, message: string, data: Object}|null}
+ */
+export function khEngineErrorFor(messageOrError) {
+    return khEngineErrors.errorFor(messageOrError);
+}
+
+function createKirchhoffProxy(rawWorkerProxy) {
+    const workerProxy = {
+        callMethod: async (...args) => khEngineErrors.toLegacyResult(await rawWorkerProxy.callMethod(...args)),
+    };
     return new Proxy({}, {
         get(target, prop) {
             if (typeof prop === 'symbol') return undefined;

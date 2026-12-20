@@ -1,5 +1,6 @@
 
 import * as Comlink from 'comlink';
+import { getVersionedWasmUrl } from '/src/stores/storeVersioning';
 
 let _mvbpp = null;
 let _initPromise = null;
@@ -18,10 +19,10 @@ async function init() {
     if (_initPromise) return _initPromise;
     _initPromise = (async () => {
         try {
-            const code = await (await fetch(`${BASE}wasm/mvbpp.js`)).text();
+            const code = await (await fetch(getVersionedWasmUrl(`${BASE}wasm/mvbpp.js`))).text();
             const createMvbpp = new Function(code + '\nreturn createMvbpp;')();
             _mvbpp = await createMvbpp({
-                locateFile: (f) => `${BASE}wasm/${f}`,
+                locateFile: (f) => getVersionedWasmUrl(`${BASE}wasm/${f}`),
                 // The engine's own output goes to the console as before; while a viewer draw
                 // runs, its warnings are also collected (see buildTurnsSTL).
                 print: (text) => { collectOutput(text); console.log(text); },

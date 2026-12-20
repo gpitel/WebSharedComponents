@@ -286,10 +286,9 @@ export function isString(x) {
 }
 
 export function roundWithDecimals(value, precision, trunc=false) {
-    if (trunc)
-        return Math.trunc(value / precision) * precision;
-    else
-        return Math.round(value / precision) * precision;
+    const steps = trunc ? Math.trunc(value / precision) : Math.round(value / precision);
+    // Multiplying back leaves floating-point leftovers (2417 * 0.001 = 2.4170000000000003), which were printed.
+    return Number((steps * precision).toPrecision(15));
 }
 
 export function roundValue(chart, datasetIndex, index, value, xPrecision, yPrecision) {
@@ -668,6 +667,12 @@ export function guessBasicGappingParameters(core, scale=1) {
     return {gapType, gapLength, numberGaps}
 }
 
+// The magnetizing inductance of one entry of a design's outputs: MKF writes it under `inductance`; documents from before
+// that schema change hold it at the top level. Null when the entry has none.
+export function magnetizingInductanceOutputOf(output) {
+    return output?.inductance?.magnetizingInductance ?? output?.magnetizingInductance ?? null;
+}
+
 export function processCoreTexts(data) {
     const localTexts = {
         coreDescription: null,
@@ -716,7 +721,6 @@ export function processCoreTexts(data) {
     if (data.magnetic.manufacturerInfo == null) {
         return null;
     }
-    const numberTurnsPrimary = data.magnetic.coil.functionalDescription[0].numberTurns;
     {
         let materialName;
         // A material list ([drum, magnetic-epoxy shell] on a semi-shielded drum) names the core's own
@@ -746,9 +750,11 @@ export function processCoreTexts(data) {
             localTexts.coreDescription += `, with a distributed gap of ${removeTrailingZeroes(data.magnetic.core.functionalDescription.gapping[0].length * 1000, 5)} mm.`
         }
     }
-    if (data.outputs != null)
+    // A design that was not calculated yet has an empty outputs.
+    const firstMagnetizingInductance = magnetizingInductanceOutputOf(data.outputs?.[0]);
+    if (firstMagnetizingInductance != null)
     {
-        const aux = formatUnit(1 / data.outputs[0].magnetizingInductance.coreReluctance / numberTurnsPrimary, "H/turn");
+        const aux = formatUnit(1 / firstMagnetizingInductance.coreReluctance, "H/turn²");
         localTexts.coreMaterial = `It has a permeance (AL value) of ${removeTrailingZeroes(aux.label, 1)} ${aux.unit}.`
     }
     if ('temp' in data.magnetic.core) {
@@ -822,7 +828,7 @@ export function processCoreTexts(data) {
             localTexts.coreMaterialManufacturerMaterialDatasheetTable.value = data.magnetic.core.functionalDescription.material.manufacturerInfo.datasheetUrl;
         }
     }
-    if (data.outputs != null) {
+    if (data.outputs?.length > 0) {
         localTexts.numberTurns = `Using ${removeTrailingZeroes(data.magnetic.coil.functionalDescription[0].numberTurns)} turns will produce a magnetic with the following estimated output per operating point:`
     }
     {
@@ -868,9 +874,10 @@ export function processCoreTexts(data) {
         localTexts.windingLossesTable.push({text: null, value: null});
         if (data.outputs != null && operatingPointIndex < data.outputs.length) {
 
-            if (data.outputs[operatingPointIndex].magnetizingInductance != null)
+            const magnetizingInductance = magnetizingInductanceOutputOf(data.outputs[operatingPointIndex]);
+            if (magnetizingInductance != null)
             {
-                const aux = formatInductance(data.outputs[operatingPointIndex].magnetizingInductance.magnetizingInductance.nominal);
+                const aux = formatInductance(magnetizingInductance.magnetizingInductance.nominal);
                 localTexts.magnetizingInductanceTable[operatingPointIndex].text = 'Mag. Ind.';
                 localTexts.magnetizingInductanceTable[operatingPointIndex].value = `${removeTrailingZeroes(aux.label, 1)} ${aux.unit}`;
             }
@@ -1329,7 +1336,7 @@ export async function checkAndFixMas(mas, mkf=null) {
         for (let i = 0; i < numberWindings; i++) {
             if (mas.magnetic.coil.functionalDescription.length <= i) {
                 const dummyWinding = {
-                    name: toTitleCase(Defaults.isolationSideOrdered[i]),
+                    name: `Winding ${i + 1}`,
                     numberTurns: 1,
                     numberParallels: 1,
                     isolationSide: Defaults.isolationSideOrdered[i].toLowerCase(),
@@ -1414,22 +1421,33 @@ export async function checkAndFixMas(mas, mkf=null) {
             // The caller passes either a task-queue store or the engine itself.
             const engine = typeof mkf.masAutocomplete === 'function' ? await waitForMkf() : mkf;
             await engine.ready;
+            // `mas` may be the live store (WireInfo passes it on mount), so other code can change it while
+            // the engine works. Each answer is written only if the field is still unset and the core is
+            // still the one it was computed from: a bobbin the core advice installed in the meantime used
+            // to be overwritten by this wall-less one, and the wire advice then saw a different window
+            // depending on which finished first (SETTINGSRACE-1, 2026-12-04).
             if (mas.magnetic.core.processedDescription == null) {
-                const coreJson = await engine.calculate_core_data(JSON.stringify(mas.magnetic.core), false);
+                const coreSent = JSON.stringify(mas.magnetic.core);
+                const coreJson = await engine.calculate_core_data(coreSent, false);
                 if (coreJson.startsWith("Exception")) {
                     throw new Error(`MKF could not process the core: ${coreJson}`);
                 }
-                mas.magnetic.core = JSON.parse(coreJson);
+                if (mas.magnetic.core.processedDescription == null && JSON.stringify(mas.magnetic.core) === coreSent) {
+                    mas.magnetic.core = JSON.parse(coreJson);
+                }
             }
             if (mas.magnetic.coil.bobbin == null || mas.magnetic.coil.bobbin == "Dummy") {
                 // The bobbin mas_autocomplete builds for a "Dummy" one: the core's winding window with
                 // no walls (Bobbin::create_quick_bobbin(core, nullDimensions = true); the web never
                 // asks for synthesised pins).
-                const bobbinJson = await engine.create_simple_bobbin_from_core_with_custom_thickness(JSON.stringify(mas.magnetic.core), 0);
+                const coreSent = JSON.stringify(mas.magnetic.core);
+                const bobbinJson = await engine.create_simple_bobbin_from_core_with_custom_thickness(coreSent, 0);
                 if (bobbinJson.startsWith("Exception")) {
                     throw new Error(`MKF could not build a bobbin for the core: ${bobbinJson}`);
                 }
-                mas.magnetic.coil.bobbin = JSON.parse(bobbinJson);
+                if ((mas.magnetic.coil.bobbin == null || mas.magnetic.coil.bobbin == "Dummy") && JSON.stringify(mas.magnetic.core) === coreSent) {
+                    mas.magnetic.coil.bobbin = JSON.parse(bobbinJson);
+                }
             }
             return mas;
         }
@@ -1695,4 +1713,63 @@ export function base64ToArrayBuffer(base64) {
         bytes[i] = binaryString.charCodeAt(i);
     }
     return bytes.buffer;
+}
+
+// Rename a winding and keep every name-based reference to it valid. MAS references
+// windings by name (construction partialWindings, turns, bobbin connections), so a
+// rename must be propagated instead of leaving dangling references behind.
+export function renameWinding(mas, windingIndex, newName) {
+    const functionalDescription = mas?.magnetic?.coil?.functionalDescription;
+    if (!Array.isArray(functionalDescription)) {
+        throw new Error('renameWinding: the magnetic has no coil functionalDescription');
+    }
+    if (!Number.isInteger(windingIndex) || windingIndex < 0 || windingIndex >= functionalDescription.length) {
+        throw new Error(`renameWinding: winding index ${windingIndex} is out of range (the coil has ${functionalDescription.length} windings)`);
+    }
+    if (typeof newName !== 'string' || newName.trim() === '') {
+        throw new Error('renameWinding: the new winding name is empty');
+    }
+    // Windings are referenced by name (sections, layers, turns, connections), so two windings with one
+    // name cannot be told apart.
+    if (functionalDescription.some((winding, index) => index !== windingIndex && winding.name === newName)) {
+        throw new Error(`renameWinding: another winding is already named "${newName}"`);
+    }
+    const oldName = functionalDescription[windingIndex].name;
+    functionalDescription[windingIndex].name = newName;
+    if (oldName === newName) {
+        return;
+    }
+    const coil = mas.magnetic.coil;
+    // For a single-winding coil every reference belongs to that winding, so resync
+    // them all — this also repairs a coil whose construction was desynced by a
+    // rename made before this helper existed. For a multi-winding coil, match the
+    // old name so other windings are untouched.
+    const single = functionalDescription.length === 1;
+    const shouldRename = (refName) => single || (oldName != null && oldName !== '' && refName === oldName);
+    ['groupsDescription', 'sectionsDescription', 'layersDescription'].forEach((key) => {
+        if (Array.isArray(coil[key])) {
+            coil[key].forEach((container) => {
+                (container.partialWindings || []).forEach((partialWinding) => {
+                    if (shouldRename(partialWinding.winding)) {
+                        partialWinding.winding = newName;
+                    }
+                });
+            });
+        }
+    });
+    if (Array.isArray(coil.turnsDescription)) {
+        coil.turnsDescription.forEach((turn) => {
+            if (shouldRename(turn.winding)) {
+                turn.winding = newName;
+            }
+        });
+    }
+    const bobbin = coil.bobbin;
+    if (bobbin != null && bobbin.functionalDescription != null && Array.isArray(bobbin.functionalDescription.connections)) {
+        bobbin.functionalDescription.connections.forEach((connection) => {
+            if (shouldRename(connection.winding)) {
+                connection.winding = newName;
+            }
+        });
+    }
 }

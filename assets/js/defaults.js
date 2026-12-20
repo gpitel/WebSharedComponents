@@ -1053,7 +1053,7 @@ export const defaultForwardWizardInputs = {
         {
             voltage: 12,
             current: 3,
-            turnsRatio: 0.35,  // Ns/Np = 0.35 for 36-72V → 12V at D≈40%
+            turnsRatio: 1.1,  // Np/Ns: 12 V (+0.7 V diode) at D ≈ 0.39 from 36 V, 0.19 from 72 V
         }
     ],
     switchingFrequency: 200000,

@@ -22,6 +22,8 @@ export default {
         subscriptName: { type: String, default: '' },
         unit: { type: String, required: false },
         value: { default: 0 },
+        // Printed instead of the rounded value, for a caller whose rounding would hide what it has to show.
+        valueText: { type: String, default: null },
         power: { type: Number, default: 1 },
         min: { type: Number, default: 1e-12 },
         max: { type: Number, default: 1e+9 },
@@ -55,7 +57,9 @@ export default {
             let aux
             if (this.unit != null) {
                 aux = getMultiplier(Number(this.value), 0.001, false, this.power)
-                localData.scaledValue = removeTrailingZeroes(aux.scaledValue, this.numberDecimals)
+                // Rounded where it is printed, as update() does: rounded here too, before visualScale, 1.008 printed as
+                // "100 %" on mount and "100.8 %" after the first change.
+                localData.scaledValue = aux.scaledValue
             } else {
                 localData.scaledValue = removeTrailingZeroes(Number(this.value), this.numberDecimals)
             }
@@ -151,7 +155,7 @@ export default {
                         :style="[valueFontSize, textColor]"
                         :data-cy="dataTestLabel + '-number-label'"
                         class="dim-ro-value">
-                        {{ visuallyScaledValue }}
+                        {{ valueText ?? visuallyScaledValue }}
                     </span>
                     <DimensionUnit
                         v-if="unit != null"

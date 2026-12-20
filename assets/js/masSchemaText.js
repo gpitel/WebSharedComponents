@@ -260,7 +260,12 @@ export function describeMasSchemaErrors(errors, kind, document) {
             const count = Array.isArray(value) ? value.length : 0;
             const holder = field != null ? `the ${field} list holds` : 'it holds';
             const bound = error.keyword === 'minItems' ? 'needs at least' : 'allows at most';
-            add(at, `${holder} ${count} ${count === 1 ? 'entry' : 'entries'}, but ${bound} ${params.limit}`);
+            // A winding has two ends, and each is a connection; an end on no pin (a shield's open
+            // end, a flying lead) is a connection of type flyingLead, as MKF writes it.
+            const isWindingConnections = error.keyword === 'minItems' && last === 'connections'
+                && fieldTokens[fieldTokens.length - 2] === 'functionalDescription';
+            const hint = isWindingConnections ? ` (one per end of the winding: an end that goes to no pin is a connection of type 'flyingLead')` : '';
+            add(at, `${holder} ${count} ${count === 1 ? 'entry' : 'entries'}, but ${bound} ${params.limit}${hint}`);
             break;
         }
         case 'additionalProperties':

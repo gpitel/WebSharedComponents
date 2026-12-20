@@ -361,8 +361,11 @@ export default {
                     fontSize: this.axisLabelFontSize,
                     color: textColor,
                     fontWeight: 500,
-                    margin: 8,
-                    hideOverlap: true,
+                    // Optional per chart (xAxisOptions): rotate long labels, choose which to show, and the gap to the axis.
+                    rotate: this.xAxisOptions.labelRotate ?? 0,
+                    interval: this.xAxisOptions.labelInterval ?? 'auto',
+                    margin: this.xAxisOptions.labelMargin ?? 8,
+                    hideOverlap: this.xAxisOptions.hideLabelOverlap ?? true,
 
                     formatter: (value) => {
                         const aux = formatUnit(value, this.xAxisOptions.unit);

@@ -1,6 +1,7 @@
 <script>
 // Warnings and errors go to the host's log when it has one (notices.js).
 import { reportNotice, noticesShownInline } from '../assets/js/notices.js'
+import { describeFailure } from '../assets/js/noticeText.js'
 import { waitForMkf, updateEngineSettings } from '../assets/js/mkfRuntime.js';
 import { sanitizeSvg } from '../assets/js/sanitize.js';
 
@@ -25,6 +26,10 @@ export const PLOT_MODES = {
     // alongside the inter-layer links and dragbacks. Only meaningful with real winding on,
     // so it is offered only then (see effectiveAvailablePlotModes).
     CONNECTIONS_YZ: 'connections_yz',
+    // The flux density inside the core, cell by cell, at the peak of the period (MKF plot_core_flux_density, PEAK),
+    // and each cell's core losses per volume (VOLUMETRIC_LOSSES). Design-flow P10; need an operating point.
+    CORE_FLUX_DENSITY: 'core_flux_density',
+    CORE_LOSS_DENSITY: 'core_loss_density',
 };
 
 // Human-readable labels for plot modes
@@ -34,6 +39,8 @@ const PLOT_MODE_LABELS = {
     [PLOT_MODES.ELECTRIC_FIELD]: 'E Field',
     [PLOT_MODES.TEMPERATURE_FIELD]: 'Temperature',
     [PLOT_MODES.WIRES_LOSSES]: 'Wire Losses',
+    [PLOT_MODES.CORE_FLUX_DENSITY]: 'B in core',
+    [PLOT_MODES.CORE_LOSS_DENSITY]: 'Core loss density',
     [PLOT_MODES.COLORED_BY_WINDING]: 'By Winding',
     [PLOT_MODES.COLORED_BY_PARALLEL]: 'By Parallel',
     [PLOT_MODES.COLORED_BY_TURN]: 'By Turn',
@@ -56,6 +63,12 @@ function extractSvgDimension(svgHtml, dimension) {
 export default {
     emits: ["zoomIn", "zoomOut", "plotModeChange", "swapIncludeFringing", "errorInImage"],
     props: {
+        // Draw the whole cross-section (the -x half too) even with ideal winding (MKF painterWholeSection, design-flow
+        // P8). The bench asks for it; elsewhere the half section stays. An engine without the setting draws the half.
+        wholeSection: {
+            type: Boolean,
+            default: false,
+        },
         modelValue: {
             type: Object,
             required: true,
@@ -161,6 +174,13 @@ export default {
             type: Boolean,
             default: true,
         },
+        // The host withholds the temperature plot for a reason it states itself (the builder: MKF
+        // refuses the design's copy of its core material). The engine is not called; the plot area
+        // shows the host's `temperature-withheld` slot instead.
+        temperaturePlotWithheld: {
+            type: Boolean,
+            default: false,
+        },
     },
     data() {
         const initialMode = (!this.enableTemperaturePlot && this.plotModeInit === PLOT_MODES.TEMPERATURE_FIELD)
@@ -187,6 +207,9 @@ export default {
             // null, or { checkWarning } of the call that was held back.
             pendingModelChange: null,
             errorMessage: "",
+            // Why the temperature plot failed, shown in the plot area whether or not the host logs
+            // notices itself: { message, code, detail } of describeFailure, or null.
+            temperatureError: null,
             fitWarning: "",
             width: "75%",
             isMounted: false,
@@ -204,6 +227,9 @@ export default {
         },
         showFringingOption() {
             return this.currentPlotMode === PLOT_MODES.MAGNETIC_FIELD && (this.enableOptions || this.enableFringingOption);
+        },
+        temperatureWithheldShown() {
+            return this.currentPlotMode === PLOT_MODES.TEMPERATURE_FIELD && this.temperaturePlotWithheld;
         },
         currentModeLabel() {
             return PLOT_MODE_LABELS[this.currentPlotMode] || 'Basic';
@@ -232,6 +258,12 @@ export default {
         },
         fitWarning(message) {
             reportNotice('WARNING', 'Magnetic drawing', message);
+        },
+        // Withheld or released (the design's material updated), the temperature view is redrawn.
+        temperaturePlotWithheld() {
+            if (this.currentPlotMode !== PLOT_MODES.TEMPERATURE_FIELD) return;
+            this.lastSimulatedMagnetics = null;
+            this.handleModelChange(false);
         },
         // Changing it changes the GEOMETRY MKF paints, so the plot has to be redrawn.
         realWinding(newValue) {
@@ -571,6 +603,7 @@ export default {
                     // for the whole app, so the 2D and 3D views never disagree about what
                     // they are drawing. Tool menu > Settings > Display > Real winding.
                     settings.coilUseRealWindingGeometry = this.realWinding;
+                    settings.painterWholeSection = this.wholeSection;
                 });
                 // plot_turns draws core + bobbin + turns and stops there — it never draws how
                 // the turns are CONNECTED. With real winding on that is exactly what is being
@@ -604,6 +637,7 @@ export default {
                     settings.painterColorCopper = this.copperColor;
                     settings.painterDrawSpacer = this.drawSpacer;
                     settings.coilUseRealWindingGeometry = this.realWinding;
+                    settings.painterWholeSection = this.wholeSection;
                 });
                 const result = await mkf.plot_magnetic(JSON.stringify(this.modelValue.magnetic), 'YZ');
                 this.processSvgResult(result);
@@ -642,6 +676,7 @@ export default {
                     // for the whole app, so the 2D and 3D views never disagree about what
                     // they are drawing. Tool menu > Settings > Display > Real winding.
                     settings.coilUseRealWindingGeometry = this.realWinding;
+                    settings.painterWholeSection = this.wholeSection;
                 });
 
                 const result = await mkf.plot_magnetic_field(
@@ -683,6 +718,7 @@ export default {
                     // for the whole app, so the 2D and 3D views never disagree about what
                     // they are drawing. Tool menu > Settings > Display > Real winding.
                     settings.coilUseRealWindingGeometry = this.realWinding;
+                    settings.painterWholeSection = this.wholeSection;
                 });
 
                 const result = await mkf.plot_electric_field(
@@ -757,6 +793,14 @@ export default {
                 return;
             }
 
+            if (this.temperaturePlotWithheld) {
+                // The host says why in the plot area (temperature-withheld slot); nothing is computed.
+                this.clearPlotViews();
+                this.posting = false;
+                this.tryingToPlot = false;
+                return;
+            }
+
             // Validate wire data before calling temperature plot
             const validation = this.validateWiresForTemperaturePlot();
             if (!validation.valid) {
@@ -767,7 +811,7 @@ export default {
                 // deterministic failure with a 1 s retry timer, which is what reads as lag.
                 // The component already renders this.errorMessage; it was simply never set.
                 console.error('[Temperature Plot] Validation failed:', validation.error);
-                this.errorMessage = validation.error;
+                this.showTemperatureError(validation.error);
                 this.$emit('errorInImage', `Temperature plot error: ${validation.error}`);
                 this.posting = false;
                 this.tryingToPlot = false;
@@ -785,6 +829,7 @@ export default {
                     // for the whole app, so the 2D and 3D views never disagree about what
                     // they are drawing. Tool menu > Settings > Display > Real winding.
                     settings.coilUseRealWindingGeometry = this.realWinding;
+                    settings.painterWholeSection = this.wholeSection;
                 });
                 // Ensure color values are plain strings (not reactive objects)
                 const textColorStr = String(this.textColor || 'var(--p-white)');
@@ -801,7 +846,7 @@ export default {
                     // what is wrong (e.g. "[INVALID_WIRE_DATA] Coating is missing material
                     // information" for a served litz bundle) and the user was shown nothing.
                     console.error('[Temperature Plot] ERROR - Result is not an SVG:', result);
-                    this.errorMessage = String(result);
+                    this.showTemperatureError(String(result));
                     this.$emit('errorInImage', 'Temperature plot error: ' + result);
                     this.posting = false;
                     this.tryingToPlot = false;
@@ -810,11 +855,19 @@ export default {
                 this.processSvgResult(result);
             } catch (error) {
                 console.error('[Temperature Plot] Error:', error);
-                this.errorMessage = String(error?.message ?? error);
+                this.showTemperatureError(String(error?.message ?? error));
                 this.$emit('errorInImage', 'Temperature plot error: ' + this.errorMessage);
                 this.posting = false;
                 this.tryingToPlot = false;
             }
+        },
+        // A temperature plot that failed says why where the plot would be, as the builder's graphs do,
+        // and in the host's log (errorMessage's watcher). The drawing of another mode is not left
+        // on screen as if it were the temperature.
+        showTemperatureError(raw) {
+            this.clearPlotViews();
+            this.temperatureError = describeFailure(raw);
+            this.errorMessage = raw;
         },
         // Wire losses plot - uses existing WASM function
         async calculateWiresLossesPlot() {
@@ -845,6 +898,7 @@ export default {
                     // for the whole app, so the 2D and 3D views never disagree about what
                     // they are drawing. Tool menu > Settings > Display > Real winding.
                     settings.coilUseRealWindingGeometry = this.realWinding;
+                    settings.painterWholeSection = this.wholeSection;
                 });
 
                 const result = await mkf.plot_wire_losses(
@@ -857,6 +911,34 @@ export default {
                 console.error('Error in calculateWiresLossesPlot:', error);
                 this.posting = false;
                 this.tryingToPlot = false;
+            }
+        },
+        // The core's own cell map (design-flow P10): flux density at the peak, or core loss density. MKF draws the core
+        // only, with its colour bar; an "Exception: ..." answer is shown as the reason (processSvgResult).
+        async calculateCoreMapPlot(view) {
+            if (this.modelValue.magnetic == null) {
+                this.posting = false;
+                this.tryingToPlot = false;
+                return;
+            }
+            const operatingPoint = this.modelValue.inputs?.operatingPoints?.[this.operatingPointIndex];
+            if (operatingPoint == null) {
+                this.handlePlotError(`The core map needs operating point ${this.operatingPointIndex + 1}, which the design has not got`);
+                return;
+            }
+            const mkf = await waitForMkf();
+            await updateEngineSettings(mkf, (settings) => {
+                settings.painterWholeSection = this.wholeSection;
+            });
+            if (typeof mkf.plot_core_flux_density !== 'function') {
+                this.handlePlotError('This engine cannot draw the core map (plot_core_flux_density): it needs a newer engine');
+                return;
+            }
+            try {
+                const result = await mkf.plot_core_flux_density(JSON.stringify(this.modelValue.magnetic), JSON.stringify(operatingPoint), view);
+                this.processSvgResult(result);
+            } catch (error) {
+                this.handlePlotError(error?.message ?? String(error));
             }
         },
         // Placeholder for turns colored by winding - TBD in WASM
@@ -968,6 +1050,7 @@ export default {
                 return;
             }
             this.errorMessage = "";
+            this.temperatureError = null;
             this.fitWarning = "";
             this.tryingToPlot = false;
             switch (this.currentPlotMode) {
@@ -987,6 +1070,12 @@ export default {
                     break;
                 case PLOT_MODES.WIRES_LOSSES:
                     this.calculateWiresLossesPlot();
+                    break;
+                case PLOT_MODES.CORE_FLUX_DENSITY:
+                    this.calculateCoreMapPlot('PEAK');
+                    break;
+                case PLOT_MODES.CORE_LOSS_DENSITY:
+                    this.calculateCoreMapPlot('VOLUMETRIC_LOSSES');
                     break;
                 case PLOT_MODES.COLORED_BY_WINDING:
                     this.calculateColoredByWindingPlot();
@@ -1075,6 +1164,21 @@ export default {
                 <!-- Plot content with dimmed effect when loading -->
                 <div :class="{ 'plot-loading': posting }">
                     <div data-cy="MagneticAdvise-core-field-plot-image" ref="plotView" class="mt-2 scaling-svg-container"/>
+                    <div
+                        v-if="temperatureWithheldShown"
+                        :data-cy="dataTestLabel + '-TemperatureWithheld'"
+                        class="m-2"
+                    >
+                        <slot name="temperature-withheld"/>
+                    </div>
+                    <p
+                        v-else-if="currentPlotMode === PLOT_MODES.TEMPERATURE_FIELD && temperatureError != null"
+                        :data-cy="dataTestLabel + '-TemperaturePlotError'"
+                        :data-code="temperatureError.code"
+                        :title="temperatureError.detail ?? temperatureError.message"
+                        class="text-danger m-2"
+                        style="font-size: 0.9em"
+                    >{{ temperatureError.message }}</p>
                     <div v-if="enableZoom" class="text-center mt-1">
                         <button class="p-button p-button-sm btn-outline-secondary" @click="zoomIn()">
                             <i class="pi pi-window-maximize"></i> Expand
@@ -1105,7 +1209,7 @@ export default {
                 </div>
             </div>
             <label v-if="inlineNotices() && fitWarning" :data-cy="dataTestLabel + '-FitWarning'" class="text-warning m-0" style="font-size: 0.9em"><i class="pi pi-exclamation-triangle"></i> {{fitWarning}}</label>
-            <label v-if="inlineNotices()" :data-cy="dataTestLabel + '-ErrorMessage'" class="text-danger m-0" style="font-size: 0.9em"> {{errorMessage}}</label>
+            <label v-if="inlineNotices() && temperatureError == null" :data-cy="dataTestLabel + '-ErrorMessage'" class="text-danger m-0" style="font-size: 0.9em"> {{errorMessage}}</label>
         </div>
     </div>
 

@@ -1,6 +1,7 @@
 // src/services/mkfRuntime.js
 // Supports both main-thread (legacy) and worker-based (non-blocking) modes
 import * as Comlink from 'comlink';
+import { createEngineErrorRegistry } from './engineErrorEnvelope.js';
 
 let mkf = null;
 let mkfProxy = null;
@@ -496,6 +497,18 @@ export function terminateWorker(reason = 'the engine worker was shut down') {
     }
 }
 
+// The refusals MKF answers with a code and data (engineErrorEnvelope.js); every other one is plain text.
+const mkfEngineErrors = createEngineErrorRegistry('webMKF');
+
+/**
+ * The structured MKF error behind an "Exception: ..." string the engine proxy returned (or an Error whose message is
+ * that string), or null when that refusal carries no code and data.
+ * @returns {{code: string, codeNumber: number, message: string, data: Object}|null}
+ */
+export function mkfEngineErrorFor(messageOrError) {
+    return mkfEngineErrors.errorFor(messageOrError);
+}
+
 /**
  * Creates a proxy object that translates synchronous-looking calls 
  * to async worker calls. This maintains API compatibility.
@@ -539,7 +552,7 @@ function createMkfProxy(workerProxy, generation) {
                 const invoke = workerExplicitMethods.has(prop)
                     ? () => workerProxy[prop](...args)
                     : () => workerProxy.callMethod(prop, ...args);
-                const result = await enqueueCall(String(prop), invoke, generation);
+                const result = mkfEngineErrors.toLegacyResult(await enqueueCall(String(prop), invoke, generation));
                 if (prop === 'set_settings') {
                     // Replayed into a restarted worker (see lastSettingsJson).
                     lastSettingsJson = args[0];
